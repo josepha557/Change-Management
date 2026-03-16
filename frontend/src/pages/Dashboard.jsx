@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../api/client';
+import { useAuth } from '../context/AuthContext';
 import RiskBadge from '../components/RiskBadge';
 import StatusBadge from '../components/StatusBadge';
 
 export default function Dashboard() {
+  const { user } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -20,10 +22,28 @@ export default function Dashboard() {
   if (error) return <p style={{ color: 'red' }}>{error}</p>;
 
   const { activeChanges, recentHistory, stats } = data;
+  const isApprover = ['approver', 'cab_member', 'admin'].includes(user?.role);
+  const isCabOrAdmin = ['cab_member', 'admin'].includes(user?.role);
 
   return (
     <div>
       <h1 style={styles.heading}>Dashboard</h1>
+
+      {/* Approval Alert */}
+      {isApprover && (stats.pendingApprovalCount > 0 || stats.pendingCabReviewCount > 0) && (
+        <div style={styles.approvalAlert}>
+          <div>
+            {stats.pendingApprovalCount > 0 && (
+              <span><strong>{stats.pendingApprovalCount}</strong> change{stats.pendingApprovalCount !== 1 ? 's' : ''} awaiting your approval</span>
+            )}
+            {stats.pendingApprovalCount > 0 && stats.pendingCabReviewCount > 0 && <span> &middot; </span>}
+            {isCabOrAdmin && stats.pendingCabReviewCount > 0 && (
+              <span><strong>{stats.pendingCabReviewCount}</strong> emergency change{stats.pendingCabReviewCount !== 1 ? 's' : ''} pending CAB review</span>
+            )}
+          </div>
+          <Link to="/approvals" style={styles.approvalAlertLink}>View Approval Queue</Link>
+        </div>
+      )}
 
       {/* Stats */}
       <div style={styles.statsRow}>
@@ -32,6 +52,7 @@ export default function Dashboard() {
         <StatCard label="Medium Risk" value={stats.riskBreakdown.medium} color="#d69e2e" />
         <StatCard label="High Risk" value={stats.riskBreakdown.high} color="#e53e3e" />
         <StatCard label="Rollback Rate" value={`${stats.rollbackRate}%`} />
+        {isApprover && <StatCard label="Pending Approvals" value={stats.pendingApprovalCount} color="#805ad5" />}
       </div>
 
       {/* Active Changes */}
@@ -47,6 +68,7 @@ export default function Dashboard() {
                 <th style={styles.th}>Requester</th>
                 <th style={styles.th}>Risk</th>
                 <th style={styles.th}>Status</th>
+                <th style={styles.th}>Tags</th>
                 <th style={styles.th}>Scheduled</th>
               </tr>
             </thead>
@@ -61,6 +83,13 @@ export default function Dashboard() {
                     <RiskBadge level={c.evaluations?.[0]?.riskRating} />
                   </td>
                   <td style={styles.td}><StatusBadge status={c.status} /></td>
+                  <td style={styles.td}>
+                    <div style={styles.tagList}>
+                      {(c.tags || []).map((tag) => (
+                        <span key={tag} style={styles.tagBadge}>{tag}</span>
+                      ))}
+                    </div>
+                  </td>
                   <td style={styles.td}>
                     {c.scheduledStart ? new Date(c.scheduledStart).toLocaleDateString() : '—'}
                   </td>
@@ -84,6 +113,7 @@ export default function Dashboard() {
                 <th style={styles.th}>Requester</th>
                 <th style={styles.th}>Risk</th>
                 <th style={styles.th}>Status</th>
+                <th style={styles.th}>Tags</th>
                 <th style={styles.th}>Completed</th>
               </tr>
             </thead>
@@ -98,6 +128,13 @@ export default function Dashboard() {
                     <RiskBadge level={c.evaluations?.[0]?.riskRating} />
                   </td>
                   <td style={styles.td}><StatusBadge status={c.status} /></td>
+                  <td style={styles.td}>
+                    <div style={styles.tagList}>
+                      {(c.tags || []).map((tag) => (
+                        <span key={tag} style={styles.tagBadge}>{tag}</span>
+                      ))}
+                    </div>
+                  </td>
                   <td style={styles.td}>{new Date(c.updatedAt).toLocaleDateString()}</td>
                 </tr>
               ))}
@@ -156,4 +193,36 @@ const styles = {
   td: { padding: '12px', fontSize: 14 },
   link: { color: '#2b6cb0', textDecoration: 'none', fontWeight: 500 },
   empty: { color: '#718096', fontSize: 14 },
+  tagList: { display: 'flex', flexWrap: 'wrap', gap: 4 },
+  tagBadge: {
+    padding: '2px 8px',
+    borderRadius: 12,
+    fontSize: 11,
+    background: '#ebf4ff',
+    color: '#2b6cb0',
+    border: '1px solid #bee3f8',
+    whiteSpace: 'nowrap',
+  },
+  approvalAlert: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    background: '#ebf8ff',
+    border: '1px solid #90cdf4',
+    borderRadius: 8,
+    padding: '12px 20px',
+    marginBottom: 24,
+    fontSize: 14,
+    color: '#2a4365',
+  },
+  approvalAlertLink: {
+    color: '#2b6cb0',
+    fontWeight: 600,
+    textDecoration: 'none',
+    padding: '6px 14px',
+    background: '#fff',
+    borderRadius: 6,
+    border: '1px solid #90cdf4',
+    fontSize: 13,
+  },
 };

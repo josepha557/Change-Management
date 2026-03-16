@@ -9,6 +9,9 @@ const AuditLog = require('./AuditLog');
 User.hasMany(ChangeRequest, { foreignKey: 'requesterId', as: 'changeRequests' });
 ChangeRequest.belongsTo(User, { foreignKey: 'requesterId', as: 'requester' });
 
+ChangeRequest.belongsTo(User, { foreignKey: 'approvedById', as: 'approvedBy' });
+ChangeRequest.belongsTo(User, { foreignKey: 'cabReviewedById', as: 'cabReviewedBy' });
+
 ChangeRequest.hasMany(RiskEvaluation, { foreignKey: 'changeRequestId', as: 'evaluations' });
 RiskEvaluation.belongsTo(ChangeRequest, { foreignKey: 'changeRequestId' });
 

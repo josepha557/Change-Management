@@ -15,6 +15,8 @@ export default function Layout({ children }) {
   const navItems = [
     { path: '/', label: 'Dashboard' },
     { path: '/changes/new', label: 'New Change' },
+    { path: '/manage', label: 'Manage Changes' },
+    ...(['approver', 'cab_member', 'admin'].includes(user?.role) ? [{ path: '/approvals', label: 'Approvals' }] : []),
     ...(user?.role === 'admin' ? [{ path: '/systems', label: 'Systems Registry' }] : []),
   ];
 

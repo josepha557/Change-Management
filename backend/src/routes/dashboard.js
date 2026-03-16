@@ -16,7 +16,7 @@ router.get('/', authenticate, async (req, res) => {
         include: [
           { model: SystemRegistry, as: 'systems' },
           { model: User, as: 'requester', attributes: ['id', 'name', 'email', 'team'] },
-          { model: RiskEvaluation, as: 'evaluations', limit: 1, order: [['createdAt', 'DESC']] },
+          { model: RiskEvaluation, as: 'evaluations', separate: true, limit: 1, order: [['createdAt', 'DESC']] },
         ],
         order: [['createdAt', 'DESC']],
       }),
@@ -27,7 +27,7 @@ router.get('/', authenticate, async (req, res) => {
         },
         include: [
           { model: User, as: 'requester', attributes: ['id', 'name', 'email', 'team'] },
-          { model: RiskEvaluation, as: 'evaluations', limit: 1, order: [['createdAt', 'DESC']] },
+          { model: RiskEvaluation, as: 'evaluations', separate: true, limit: 1, order: [['createdAt', 'DESC']] },
         ],
         order: [['updatedAt', 'DESC']],
         limit: 20,
@@ -73,6 +73,35 @@ router.get('/', authenticate, async (req, res) => {
       },
     });
 
+    // Count pending approvals relevant to this user
+    let pendingApprovalCount = 0;
+    let pendingCabReviewCount = 0;
+    const userRole = req.user.role;
+
+    if (['approver', 'cab_member', 'admin'].includes(userRole)) {
+      const pendingChanges = await ChangeRequest.findAll({
+        where: { status: 'pending_approval' },
+        include: [
+          { model: RiskEvaluation, as: 'evaluations', separate: true, limit: 1, order: [['createdAt', 'DESC']] },
+        ],
+      });
+
+      pendingApprovalCount = pendingChanges.filter((c) => {
+        const risk = c.evaluations?.[0]?.riskRating;
+        if (userRole === 'admin' || userRole === 'cab_member') return true;
+        if (userRole === 'approver') {
+          return c.team === req.user.team && ['low', 'medium'].includes(risk);
+        }
+        return false;
+      }).length;
+    }
+
+    if (['cab_member', 'admin'].includes(userRole)) {
+      pendingCabReviewCount = await ChangeRequest.count({
+        where: { cabReviewRequired: true, cabReviewedAt: null },
+      });
+    }
+
     res.json({
       activeChanges,
       recentHistory,
@@ -80,6 +109,8 @@ router.get('/', authenticate, async (req, res) => {
         totalThisMonth,
         riskBreakdown: riskCounts,
         rollbackRate: completedCount > 0 ? (rolledBackCount / completedCount * 100).toFixed(1) : 0,
+        pendingApprovalCount,
+        pendingCabReviewCount,
       },
     });
   } catch (err) {

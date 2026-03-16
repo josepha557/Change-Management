@@ -54,6 +54,10 @@ const ChangeRequest = sequelize.define('ChangeRequest', {
   rollbackDescription: {
     type: DataTypes.TEXT,
   },
+  tags: {
+    type: DataTypes.JSONB,
+    defaultValue: [],
+  },
   status: {
     type: DataTypes.ENUM(
       'draft',
@@ -68,6 +72,42 @@ const ChangeRequest = sequelize.define('ChangeRequest', {
       'cancelled'
     ),
     defaultValue: 'draft',
+  },
+  approvedById: {
+    type: DataTypes.UUID,
+    allowNull: true,
+  },
+  approvalDate: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
+  approvalComments: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+  },
+  rejectionReason: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+  },
+  cabReviewRequired: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
+  },
+  cabReviewedAt: {
+    type: DataTypes.DATE,
+    allowNull: true,
+  },
+  cabReviewedById: {
+    type: DataTypes.UUID,
+    allowNull: true,
+  },
+  cabReviewNotes: {
+    type: DataTypes.TEXT,
+    allowNull: true,
+  },
+  isEmergency: {
+    type: DataTypes.BOOLEAN,
+    defaultValue: false,
   },
 }, {
   timestamps: true,

@@ -21,6 +21,7 @@ export default function NewChange() {
     estimatedImpactedUsers: '',
     hasRollbackPlan: false,
     rollbackDescription: '',
+    tags: '',
   });
 
   useEffect(() => {
@@ -46,6 +47,7 @@ export default function NewChange() {
         ...form,
         estimatedImpactedUsers: parseInt(form.estimatedImpactedUsers, 10) || 0,
         customSystems: form.customSystems ? form.customSystems.split(',').map((s) => s.trim()).filter(Boolean) : [],
+        tags: form.tags ? form.tags.split(',').map((s) => s.trim()).filter(Boolean) : [],
         team: user.team,
       };
       const change = await api.createChange(payload);
@@ -183,6 +185,18 @@ export default function NewChange() {
                 required
               />
             </div>
+          </div>
+
+          <div style={styles.field}>
+            <label style={styles.label}>Tags (comma-separated)</label>
+            <input
+              style={styles.input}
+              name="tags"
+              value={form.tags}
+              onChange={handleChange}
+              placeholder="e.g. database, urgent, Q1-release"
+            />
+            <small style={styles.hint}>Optional. Add tags to group and filter changes.</small>
           </div>
 
           <div style={styles.field}>

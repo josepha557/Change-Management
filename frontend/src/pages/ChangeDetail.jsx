@@ -15,6 +15,15 @@ export default function ChangeDetail() {
   const [submitting, setSubmitting] = useState(false);
   const [followUpAnswers, setFollowUpAnswers] = useState([]);
   const [error, setError] = useState('');
+  const [approving, setApproving] = useState(false);
+  const [rejecting, setRejecting] = useState(false);
+  const [approveComment, setApproveComment] = useState('');
+  const [rejectReason, setRejectReason] = useState('');
+  const [showApproveForm, setShowApproveForm] = useState(false);
+  const [showRejectForm, setShowRejectForm] = useState(false);
+  const [cabNotes, setCabNotes] = useState('');
+  const [showCabForm, setShowCabForm] = useState(false);
+  const [isEmergency, setIsEmergency] = useState(false);
 
   const fetchChange = async () => {
     try {
@@ -60,12 +69,64 @@ export default function ChangeDetail() {
   const handleSubmitForApproval = async () => {
     setSubmitting(true);
     try {
-      await api.submitForApproval(id);
+      await api.submitForApproval(id, { isEmergency });
       await fetchChange();
+      setIsEmergency(false);
     } catch (err) {
       setError(err.message);
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleApprove = async () => {
+    setApproving(true);
+    setError('');
+    try {
+      await api.approveChange(id, { comments: approveComment || undefined });
+      setShowApproveForm(false);
+      setApproveComment('');
+      await fetchChange();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  const handleReject = async () => {
+    if (!rejectReason.trim()) return;
+    setRejecting(true);
+    setError('');
+    try {
+      await api.rejectChange(id, { reason: rejectReason });
+      setShowRejectForm(false);
+      setRejectReason('');
+      await fetchChange();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRejecting(false);
+    }
+  };
+
+  const handleResubmit = async () => {
+    try {
+      await api.resubmitChange(id);
+      await fetchChange();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleCabReview = async () => {
+    try {
+      await api.cabReviewChange(id, { notes: cabNotes || undefined });
+      setShowCabForm(false);
+      setCabNotes('');
+      await fetchChange();
+    } catch (err) {
+      setError(err.message);
     }
   };
 
@@ -79,11 +140,32 @@ export default function ChangeDetail() {
     }
   };
 
+  const handleDelete = async () => {
+    if (!window.confirm('Are you sure you want to permanently delete this change request? This cannot be undone.')) return;
+    try {
+      await api.deleteChange(id);
+      navigate('/');
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
   if (loading) return <p>Loading...</p>;
   if (error && !change) return <p style={{ color: 'red' }}>{error}</p>;
   if (!change) return <p>Change not found.</p>;
 
   const isOwner = change.requesterId === user?.id;
+  const riskRating = latestEval?.riskRating;
+  const userRole = user?.role;
+
+  // Determine if current user can approve/reject this change
+  const canApprove = change.status === 'pending_approval' && !isOwner && (() => {
+    if (riskRating === 'high') return ['cab_member', 'admin'].includes(userRole);
+    if (userRole === 'approver') return change.team === user?.team;
+    return ['cab_member', 'admin'].includes(userRole);
+  })();
+
+  const canCabReview = change.cabReviewRequired && !change.cabReviewedAt && ['cab_member', 'admin'].includes(userRole);
 
   return (
     <div>
@@ -93,6 +175,13 @@ export default function ChangeDetail() {
           <div style={styles.meta}>
             <StatusBadge status={change.status} />
             {latestEval && <RiskBadge level={latestEval.riskRating} />}
+            {change.isEmergency && <span style={styles.emergencyBadge}>Emergency</span>}
+            {change.cabReviewRequired && !change.cabReviewedAt && (
+              <span style={styles.cabPendingBadge}>CAB Review Pending</span>
+            )}
+            {change.cabReviewedAt && (
+              <span style={styles.cabCompleteBadge}>CAB Reviewed</span>
+            )}
             <span style={styles.metaText}>by {change.requester?.name} &middot; {change.requester?.team}</span>
           </div>
         </div>
@@ -104,19 +193,106 @@ export default function ChangeDetail() {
           )}
           {change.status === 'evaluated' && isOwner && (
             <>
-              <button onClick={handleSubmitForApproval} disabled={submitting} style={styles.primaryBtn}>
-                {submitting ? 'Submitting...' : 'Submit for Approval'}
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <label style={{ fontSize: 13, color: '#4a5568', display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <input
+                    type="checkbox"
+                    checked={isEmergency}
+                    onChange={(e) => setIsEmergency(e.target.checked)}
+                  />
+                  Emergency
+                </label>
+                <button onClick={handleSubmitForApproval} disabled={submitting} style={styles.primaryBtn}>
+                  {submitting ? 'Submitting...' : isEmergency ? 'Submit as Emergency' : 'Submit for Approval'}
+                </button>
+              </div>
               <button onClick={handleEvaluate} disabled={evaluating} style={styles.secondaryBtn}>
                 Re-evaluate
               </button>
             </>
           )}
+          {canApprove && !showApproveForm && !showRejectForm && (
+            <>
+              <button onClick={() => setShowApproveForm(true)} style={styles.approveBtn}>Approve</button>
+              <button onClick={() => setShowRejectForm(true)} style={styles.rejectBtn}>Reject</button>
+            </>
+          )}
+          {change.status === 'rejected' && isOwner && (
+            <button onClick={handleResubmit} style={styles.primaryBtn}>Revise & Resubmit</button>
+          )}
           {['draft', 'evaluated'].includes(change.status) && isOwner && (
             <button onClick={handleCancel} style={styles.dangerBtn}>Cancel</button>
           )}
+          {(isOwner || user?.role === 'admin') && (
+            <button onClick={handleDelete} style={styles.dangerBtn}>Delete</button>
+          )}
         </div>
       </div>
+
+      {/* Approve Form */}
+      {showApproveForm && (
+        <div style={styles.approvalForm}>
+          <h3 style={{ margin: '0 0 8px', fontSize: 15, color: '#22543d' }}>Approve Change</h3>
+          <textarea
+            style={styles.textarea}
+            placeholder="Comments (optional)"
+            value={approveComment}
+            onChange={(e) => setApproveComment(e.target.value)}
+          />
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button onClick={handleApprove} disabled={approving} style={styles.approveBtn}>
+              {approving ? 'Approving...' : 'Confirm Approval'}
+            </button>
+            <button onClick={() => { setShowApproveForm(false); setApproveComment(''); }} style={styles.secondaryBtn}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Reject Form */}
+      {showRejectForm && (
+        <div style={styles.rejectForm}>
+          <h3 style={{ margin: '0 0 8px', fontSize: 15, color: '#742a2a' }}>Reject Change</h3>
+          <textarea
+            style={styles.textarea}
+            placeholder="Reason for rejection (required)"
+            value={rejectReason}
+            onChange={(e) => setRejectReason(e.target.value)}
+          />
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button onClick={handleReject} disabled={rejecting || !rejectReason.trim()} style={styles.rejectConfirmBtn}>
+              {rejecting ? 'Rejecting...' : 'Confirm Rejection'}
+            </button>
+            <button onClick={() => { setShowRejectForm(false); setRejectReason(''); }} style={styles.secondaryBtn}>
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* CAB Review Form */}
+      {canCabReview && !showCabForm && (
+        <div style={styles.cabReviewBanner}>
+          <span>This emergency change requires CAB review.</span>
+          <button onClick={() => setShowCabForm(true)} style={styles.approveBtn}>Complete CAB Review</button>
+        </div>
+      )}
+      {showCabForm && (
+        <div style={styles.approvalForm}>
+          <h3 style={{ margin: '0 0 8px', fontSize: 15, color: '#1a365d' }}>CAB Review</h3>
+          <textarea
+            style={styles.textarea}
+            placeholder="CAB review notes (optional)"
+            value={cabNotes}
+            onChange={(e) => setCabNotes(e.target.value)}
+          />
+          <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+            <button onClick={handleCabReview} style={styles.approveBtn}>Complete Review</button>
+            <button onClick={() => { setShowCabForm(false); setCabNotes(''); }} style={styles.secondaryBtn}>Cancel</button>
+          </div>
+        </div>
+      )}
 
       {error && <div style={styles.errorBox}>{error}</div>}
 
@@ -137,6 +313,16 @@ export default function ChangeDetail() {
           {change.hasRollbackPlan && change.rollbackDescription && (
             <div style={{ marginTop: 12 }}>
               <Detail label="Rollback Description" value={change.rollbackDescription} />
+            </div>
+          )}
+          {change.tags?.length > 0 && (
+            <div style={{ marginTop: 16 }}>
+              <span style={styles.detailLabel}>Tags</span>
+              <div style={styles.systemTags}>
+                {change.tags.map((tag) => (
+                  <span key={tag} style={styles.tagBadge}>{tag}</span>
+                ))}
+              </div>
             </div>
           )}
           {change.systems?.length > 0 && (
@@ -219,16 +405,46 @@ export default function ChangeDetail() {
               </div>
             )}
 
-            {/* Show follow-up Q&A if completed */}
-            {latestEval.followUpAnswers?.length > 0 && (
+            {/* Show follow-up Q&A from all evaluations */}
+            {change.evaluations?.some(ev => ev.followUpAnswers?.length > 0) && (
               <div style={styles.evalSection}>
                 <h3 style={styles.evalHeading}>Follow-Up Q&A</h3>
-                {latestEval.followUpAnswers.map((qa, i) => (
-                  <div key={i} style={{ marginBottom: 12 }}>
-                    <p style={styles.qaQuestion}>{qa.question}</p>
-                    <p style={styles.qaAnswer}>{qa.answer}</p>
+                {[...change.evaluations].reverse().map((ev) =>
+                  ev.followUpAnswers?.map((qa, i) => (
+                    <div key={`${ev.id}-${i}`} style={{ marginBottom: 12 }}>
+                      <p style={styles.qaQuestion}>{qa.question}</p>
+                      <p style={styles.qaAnswer}>{qa.answer}</p>
+                    </div>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        )}
+        {/* Approval Info */}
+        {(change.status === 'approved' || change.status === 'rejected' || change.approvedById) && (
+          <div style={{ ...styles.card, gridColumn: '1 / -1' }}>
+            <h2 style={styles.cardTitle}>Approval Decision</h2>
+            <div style={styles.detailGrid}>
+              <Detail label="Decision" value={change.status === 'rejected' ? 'Rejected' : 'Approved'} />
+              <Detail label="Decided By" value={change.approvedBy?.name || (change.isEmergency ? 'Auto-approved (Emergency)' : '—')} />
+              <Detail label="Date" value={change.approvalDate ? new Date(change.approvalDate).toLocaleString() : '—'} />
+              {change.approvalComments && <Detail label="Comments" value={change.approvalComments} />}
+              {change.rejectionReason && <Detail label="Rejection Reason" value={change.rejectionReason} />}
+            </div>
+            {change.cabReviewRequired && (
+              <div style={{ marginTop: 16, padding: 12, background: '#fffff0', borderRadius: 6, border: '1px solid #f6e05e' }}>
+                <span style={styles.detailLabel}>CAB Review</span>
+                {change.cabReviewedAt ? (
+                  <div style={{ marginTop: 4 }}>
+                    <span style={{ fontSize: 14, color: '#22543d' }}>
+                      Reviewed by {change.cabReviewedBy?.name} on {new Date(change.cabReviewedAt).toLocaleString()}
+                    </span>
+                    {change.cabReviewNotes && <p style={{ margin: '4px 0 0', fontSize: 14, color: '#4a5568' }}>{change.cabReviewNotes}</p>}
                   </div>
-                ))}
+                ) : (
+                  <span style={{ fontSize: 14, color: '#744210' }}>Pending CAB review</span>
+                )}
               </div>
             )}
           </div>
@@ -360,6 +576,94 @@ const styles = {
     minHeight: 60,
     boxSizing: 'border-box',
   },
+  tagBadge: {
+    padding: '3px 10px',
+    borderRadius: 12,
+    fontSize: 12,
+    background: '#ebf4ff',
+    color: '#2b6cb0',
+    border: '1px solid #bee3f8',
+  },
   qaQuestion: { margin: '0 0 4px', fontWeight: 600, fontSize: 13, color: '#4a5568' },
   qaAnswer: { margin: 0, fontSize: 14, color: '#2d3748', paddingLeft: 12, borderLeft: '2px solid #e2e8f0' },
+  approveBtn: {
+    padding: '10px 20px',
+    background: '#38a169',
+    color: '#fff',
+    border: 'none',
+    borderRadius: 6,
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  rejectBtn: {
+    padding: '10px 20px',
+    background: '#fff',
+    color: '#e53e3e',
+    border: '1px solid #fc8181',
+    borderRadius: 6,
+    fontSize: 14,
+    fontWeight: 500,
+    cursor: 'pointer',
+  },
+  rejectConfirmBtn: {
+    padding: '10px 20px',
+    background: '#e53e3e',
+    color: '#fff',
+    border: 'none',
+    borderRadius: 6,
+    fontSize: 14,
+    fontWeight: 600,
+    cursor: 'pointer',
+  },
+  approvalForm: {
+    background: '#f0fff4',
+    border: '1px solid #9ae6b4',
+    borderRadius: 8,
+    padding: 16,
+    marginBottom: 16,
+  },
+  rejectForm: {
+    background: '#fff5f5',
+    border: '1px solid #fc8181',
+    borderRadius: 8,
+    padding: 16,
+    marginBottom: 16,
+  },
+  emergencyBadge: {
+    padding: '3px 10px',
+    borderRadius: 12,
+    fontSize: 12,
+    fontWeight: 600,
+    background: '#fed7d7',
+    color: '#742a2a',
+  },
+  cabPendingBadge: {
+    padding: '3px 10px',
+    borderRadius: 12,
+    fontSize: 12,
+    fontWeight: 500,
+    background: '#fefcbf',
+    color: '#744210',
+  },
+  cabCompleteBadge: {
+    padding: '3px 10px',
+    borderRadius: 12,
+    fontSize: 12,
+    fontWeight: 500,
+    background: '#c6f6d5',
+    color: '#22543d',
+  },
+  cabReviewBanner: {
+    display: 'flex',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    background: '#fffff0',
+    border: '1px solid #f6e05e',
+    borderRadius: 8,
+    padding: '12px 16px',
+    marginBottom: 16,
+    fontSize: 14,
+    color: '#744210',
+  },
 };
